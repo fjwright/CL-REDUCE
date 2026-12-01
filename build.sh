@@ -1,7 +1,7 @@
 #!/bin/bash
 
 # Author: Francis J. Wright <https://sourceforge.net/u/fjwright>
-# Time-stamp: <2026-10-06 17:20:31 franc>
+# Time-stamp: <2026-12-01 17:03:31 franc>
 
 # Build REDUCE on supported implementations of Common Lisp (CL) that
 # can save a memory image, namely SBCL, CLISP and CCL.
@@ -41,8 +41,8 @@ function help {
     echo 'Option -c ensures a clean build by deleting any previous build.'
     echo 'Option -f forces recompilation of all packages.'
     echo 'Option -d configures the build for debugging.'
-    echo 'Option -m use Common Lisp floating-point math functions.'
-    echo 'Option -n do NOT use Common Lisp floating-point math functions.'
+    echo 'Option -m use CL floating-point math lib; default for SBCL and CCl.'
+    echo 'Option -n do NOT use CL floating-point math lib; default for CLISP.'
     echo 'Option -b builds only the bootstrap REDUCE image.'
     echo 'Option -o builds only the core REDUCE packages.'
     echo 'Option -i builds only the core packages and REDUCE image.'
