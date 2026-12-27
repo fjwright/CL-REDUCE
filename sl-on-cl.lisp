@@ -3,7 +3,7 @@
 ;; Copyright (C) 2018-2026 Francis J. Wright
 
 ;; Author: Francis J. Wright <https://sourceforge.net/u/fjwright>
-;; Time-stamp: <2026-07-22 11:30:04 franc>
+;; Time-stamp: <2026-12-27 18:24:42 franc>
 ;; Created: 4 November 2018
 
 ;; Currently supported implementations of Common Lisp:
@@ -264,6 +264,7 @@ documentation string for OLDNAME."
   (values (cl:intern (string (%char-invert-case c)) :sl)))
 
 
+
 ;;; Elementary Predicates
 ;;; =====================
 
@@ -414,6 +415,7 @@ EXPR PROCEDURE ZEROP(U);
   (and (numberp u) (cl:zerop u)))
 
 
+
 ;;; Functions on Dotted-Pairs
 ;;; =========================
 
@@ -523,6 +525,7 @@ an out of range error occurs.
 ;; (flag '(sl::lastpair sl::lastcar sl::nth sl::pnth) 'sl::lose) ; later
 
 
+
 ;;; Identifiers
 ;;; ===========
 
@@ -727,6 +730,7 @@ having properties, flags, functions and the like. U is returned."
   (unintern u :sl) u)
 
 
+
 ;;; Property List Functions
 ;;; =======================
 
@@ -866,6 +870,7 @@ Returns the removed property or NIL if there was no such indicator."
 (flag '(eqcar) 'sl::lose)
 
 
+
 ;;; Function Definition
 ;;; ===================
 
@@ -1084,6 +1089,7 @@ It is used in \"rsupport.red\" to compile inlines, etc."
   (let ((*comp t)) (putd name type body)))
 
 
+
 ;;; Variables and Bindings
 ;;; ======================
 
@@ -1247,6 +1253,7 @@ in interpreted functions are automatically considered fluid."
 (global '(emsg*))
 
 
+
 ;;; Program Feature Functions
 ;;; =========================
 
@@ -1312,6 +1319,7 @@ in interpreted functions are automatically considered fluid."
 ;; ***** Illegal use of RETURN
 
 
+
 ;;; Error Handling
 ;;; ==============
 
@@ -1422,6 +1430,7 @@ dependent format."
       nil)))
 
 
+
 ;;; Vectors
 ;;; =======
 
@@ -1530,6 +1539,7 @@ Returns the upper limit of U if U is a vector, or NIL if it is not."
   (setf (aref v index) value))
 
 
+
 ;;; Boolean Functions and Conditionals
 ;;; ==================================
 
@@ -1580,6 +1590,7 @@ Returns the upper limit of U if U is a vector, or NIL if it is not."
 ;; END;
 
 
+
 ;;; Arithmetic Functions
 ;;; ====================
 
@@ -1885,6 +1896,7 @@ Returns the product of U and V.")
 (%defalias sl::izerop cl:zerop)         ; used in plot/plotexp3
 
 
+
 ;;; Floating Point Math Functions
 ;;; =============================
 
@@ -1937,6 +1949,7 @@ Returns the product of U and V.")
         'sl::lose))
 
 
+
 ;;; Map Composite Functions
 ;;; =======================
 
@@ -1996,6 +2009,7 @@ EXPR PROCEDURE MAPLIST(X, FN);
   (cl:maplist fn x))
 
 
+
 ;;; Composite Functions
 ;;; ===================
 
@@ -2292,6 +2306,7 @@ The elements of ALIST must be lists!"
   (cl:rassoc key alist :test #'equal))
 
 
+
 ;;; The Interpreter
 ;;; ===============
 
@@ -2457,6 +2472,7 @@ do not consider FUNARGs in this report."
 ;;    CAR U;
 
 
+
 ;;; Input and Output
 ;;; ================
 
@@ -3135,6 +3151,7 @@ stream by this function."
   nil)
 
 
+
 ;;; PSL/CSL functions and some other required functions
 ;;; ===================================================
 
@@ -3832,6 +3849,7 @@ rather like errorset."
 (flag '(boundp) 'sl::lose)
 
 
+
 ;;; Hash Tables
 ;;; ===========
 
@@ -3920,6 +3938,7 @@ already exists, it is removed before the new entry is added."
 ;; Return the number of entries in the hash-table HASH.
 
 
+
 ;;; Operating System Interface
 ;;; ==========================
 
@@ -4093,6 +4112,7 @@ in file name."
   )
 
 
+
 ;;; Compile and load
 ;;; ================
 
@@ -4204,6 +4224,7 @@ Load a \".sl\" file using Standard Lisp read syntax.
   (dolist (m module-list) (load m)))
 
 
+
 ;;; Faslout/faslend interface
 ;;; =========================
 
@@ -4350,6 +4371,7 @@ When all done, execute FASLEND;~2%" name))
 (flag '(sl::faslend) 'sl::ignore)       ; to stop it getting compiled!
 
 
+
 ;;; User interface
 ;;; ==============
 
