@@ -3,7 +3,7 @@
 ;; Copyright (C) 2018-2026 Francis J. Wright
 
 ;; Author: Francis J. Wright <https://sourceforge.net/u/fjwright>
-;; Time-stamp: <2026-12-27 18:24:42 franc>
+;; Time-stamp: <2026-12-28 17:33:26 franc>
 ;; Created: 4 November 2018
 
 ;; Currently supported implementations of Common Lisp:
@@ -4116,7 +4116,17 @@ in file name."
 ;;; Compile and load
 ;;; ================
 
-(defparameter %fasl-directory-pathname% ; MUST be absolute
+(defparameter %fasl-dir-rel-namestring%
+  (concat "fasl."
+          #+(and SBCL (not DEBUG)) "sbcl"
+          #+(and SBCL DEBUG) "sbcl.debug"
+          #+CLISP "clisp"
+          #+ABCL "abcl"
+          #+CCL "ccl"
+          #+ECLP "eclp" #+ECLN "ecln")
+  "Fasl directory relative to \"common-lisp\" as a string with no trailing /.")
+
+(defparameter %fasl-dir-abs-pathname%   ; MUST be absolute
   (let* ((dir (pathname-directory
                (or *load-truename* *default-pathname-defaults*)))
          ;; Should be a list ending with either "fasl.*" or "common-lisp".
@@ -4126,13 +4136,7 @@ in file name."
      (cond ((cl:equal (cl:subseq last-dir-comp 0 4) "fasl") ; compiled
             dir)
            ((cl:equal last-dir-comp "common-lisp") ; source
-            (cl:append dir (list
-                         #+SBCL "fasl.sbcl"
-                         #+CLISP "fasl.clisp"
-                         #+ABCL "fasl.abcl"
-                         #+CCL "fasl.ccl"
-                         #+ECLP "fasl.eclp" #+ECLN "fasl.ecln"
-                         )))
+            (cl:append dir (list %fasl-dir-rel-namestring%)))
            (t (%error "Cannot locate fasl directory")))))
   "Absolute pathname of fasl directory.")
 
@@ -4214,7 +4218,7 @@ Load a \".sl\" file using Standard Lisp read syntax.
         (%load-extensions file-pathname)
         ;; Relative filename -- look first in fasl directory and then
         ;; in current directory; if not found throw an error:
-        (or (%load-extensions (merge-pathnames file-pathname %fasl-directory-pathname%)
+        (or (%load-extensions (merge-pathnames file-pathname %fasl-dir-abs-pathname%)
                               :if-does-not-exist nil)
             (%load-extensions file-pathname)))))
 
@@ -4240,7 +4244,7 @@ Load a \".sl\" file using Standard Lisp read syntax.
   "Standard Lisp fasl filename extension beginning with \".\", used by \"remake.red\".")
 
 (defparameter sl::fasl-dir*
-  (namestring %fasl-directory-pathname%)
+  (namestring %fasl-dir-abs-pathname%)
   "Standard Lisp fasl directory name ending with \"/\", used by \"remake.red\".")
 
 (defconstant %faslout-header%
@@ -4517,16 +4521,18 @@ When all done, execute FASLEND;~2%" name))
 (defun sl::save-reduce-image (name)
   "Save a REDUCE memory image with main filename component NAME."
   #+SBCL
-  (sb-ext:save-lisp-and-die (concat "fasl.sbcl/" name ".img")
-                            :toplevel #'%reduce-init-function)
+  (sb-ext:save-lisp-and-die
+   (concat %fasl-dir-rel-namestring% "/" name ".img")
+   :toplevel #'%reduce-init-function)
   #+CLISP
   (ext:saveinitmem
-   (concat "fasl.clisp/" name ".mem")
+   (concat %fasl-dir-rel-namestring% "/" name ".mem")
    :init-function #'%reduce-init-function :quiet t :norc t
    :documentation "REDUCE Computer Algebra System")
   #+CCL
-  (ccl:save-application (concat "fasl.ccl/" name ".image")
-                        :toplevel-function #'%reduce-init-function)
+  (ccl:save-application
+   (concat %fasl-dir-rel-namestring% "/" name ".image")
+   :toplevel-function #'%reduce-init-function)
   #+ECL (%reduce-init-function)
   #+ABCL (asdf-jar:package name :verbose t))
 
