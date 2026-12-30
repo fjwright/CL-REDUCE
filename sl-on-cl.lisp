@@ -3,7 +3,7 @@
 ;; Copyright (C) 2018-2026 Francis J. Wright
 
 ;; Author: Francis J. Wright <https://sourceforge.net/u/fjwright>
-;; Time-stamp: <2026-12-29 18:17:41 franc>
+;; Time-stamp: <2026-12-30 18:10:55 franc>
 ;; Created: 4 November 2018
 
 ;; Currently supported implementations of Common Lisp:
@@ -204,8 +204,6 @@ is printed whenever a function is redefined by PUTD.")
 ;;; =========
 
 (deftype function (&rest etc) `(or symbol cons (cl:function ,@etc)))
-
-(deftype filehandle () '(or cons null))
 
 (deftype number () '(or integer double-float))
 
@@ -2476,14 +2474,35 @@ do not consider FUNARGs in this report."
 ;;; Input and Output
 ;;; ================
 
-;; An output filehandle is a (possibly dotted) list of the form
+;; OLD REPRESENTATIONS:
+
+;; An output filehandle was a (possibly dotted) list of the form
 ;; ('file output-stream) or ('pipe output-stream . process).
 ;; On CLISP, process is nil.
 
 ;; An input filehandle is a pair of the form
 ;; (input-stream . echo-stream).
 
+;; A null filehandle represents standard IO.
+
+(deftype input-filehandle-or-null () '(or cons null))
+
 ;; Filehandles should probably be structures rather than lists!
+
+(defstruct output-filehandle
+  file-or-pipe                ; 'file or 'pipe
+  output-stream               ; Common Lisp output stream
+  process                     ; used only for pipes; not used on CLISP
+  position                    ; NOT YET USED
+  )
+
+;; (defstruct input-filehandle
+;;   input-stream               ; Common Lisp input stream
+;;   echo-stream)               ; Common Lisp echo stream
+
+(deftype output-filehandle-or-null () '(or output-filehandle null))
+
+(deftype filehandle () '(or input-filehandle-or-null output-filehandle-or-null))
 
 (declaim (ftype (cl:function (filehandle) filehandle) sl::close))
 
@@ -2498,20 +2517,23 @@ closed.
   ;; A null filehandle represents standard IO; ignore it.
   (when filehandle
     (prog1 filehandle
-      (case (car filehandle)
-        (sl::file
-         ;; Output file stream ('file output-stream):
-         (cl:close (cadr filehandle)))
-        #+SBCL
-        (sl::pipe
-         ;; Output pipe stream ('pipe output-stream . process):
-         (sb-ext:process-close (cddr filehandle)) ; closes output-stream
-         (sb-ext:process-kill (cddr filehandle) 9)) ; 9 = SIGKILL
-        #+CLISP
-        (sl::pipe
-         ;; Output pipe stream ('pipe output-stream):
-         (cl:close (cadr filehandle)))  ; closes output-stream
-        (t
+      (typecase filehandle
+        (output-filehandle
+         (case (output-filehandle-file-or-pipe filehandle)
+           (sl::file
+            (cl:close (output-filehandle-output-stream filehandle)))
+           #+SBCL
+           (sl::pipe
+            (sb-ext:process-close
+             (output-filehandle-process filehandle)) ; closes output-stream
+            (sb-ext:process-kill
+             (output-filehandle-process filehandle) 9)) ; 9 = SIGKILL
+           #+CLISP
+           (sl::pipe
+            (cl:close
+             (output-filehandle-output-stream filehandle))) ; closes output-stream
+           ))
+        (cons
          ;; Input filehandle -- close echo stream then input stream:
          (cl:close (cdr filehandle))
          (cl:close (car filehandle)))))))
@@ -2621,9 +2643,11 @@ OUTPUT or the file can't be opened.
        ;; (input-stream . echo-stream):
        (cons fh (make-echo-stream fh *standard-output*))))
     (sl::output
-     (list 'sl::file
-           (cl:open (%tidy-pathname file) :direction :output
-                    :if-exists :supersede :if-does-not-exist :create)))
+     (make-output-filehandle
+      :file-or-pipe 'sl::file
+      :output-stream
+      (cl:open (%tidy-pathname file) :direction :output
+               :if-exists :supersede :if-does-not-exist :create)))
     (t (%error "~a is not option for OPEN" how))))
 
 (declaim (inline sl::pagelength)
@@ -2924,7 +2948,8 @@ Cons cell elements are printed using PRINFN."
        (%prin-cdr (cdr u) prinfn)))
   nil)
 
-(declaim (ftype (cl:function () filehandle) %default-read-stream))
+(declaim (ftype (cl:function () input-filehandle-or-null)
+                %default-read-stream))
 
 (defun %default-read-stream ()
   "The default read stream using the current value of *standard-input*."
@@ -2947,7 +2972,9 @@ CLISP memory image.")
   "Return the appropriate input stream depending on the value of *echo."
   (or (and *echo (cdr %read-stream%)) (car %read-stream%)))
 
-(declaim (ftype (cl:function (filehandle) filehandle) sl::rds))
+(declaim (ftype (cl:function (input-filehandle-or-null)
+                             input-filehandle-or-null)
+                sl::rds))
 
 (defun sl::rds (filehandle)
   "RDS(FILEHANDLE:any):any eval, spread
@@ -3062,11 +3089,14 @@ Comments delimited by % and end-of-line are not transparent to READCH."
               (%intern-char-invert-case c))))))
 
 (declaim (inline %default-write-stream)
-         (ftype (cl:function () filehandle) %default-write-stream))
+         (ftype (cl:function () output-filehandle-or-null)
+                %default-write-stream))
 
 (defun %default-write-stream ()
   "The default write stream using the current value of *standard-output*."
-  (list 'sl::file *standard-output*))
+  (make-output-filehandle
+   :file-or-pipe 'sl::file
+   :output-stream *standard-output*))
 
 (defparameter %default-write-stream% (%default-write-stream)
   "The default write stream using the initial value of *standard-output*.
@@ -3079,7 +3109,9 @@ CLISP memory image.")
 This must be re-set when Standard Lisp is started to work in a saved
 CLISP memory image.")
 
-(declaim (ftype (cl:function (filehandle) filehandle) sl::wrs))
+(declaim (ftype (cl:function (output-filehandle-or-null)
+                             output-filehandle-or-null)
+                sl::wrs))
 
 (defun sl::wrs (filehandle)
   "WRS(FILEHANDLE:any):any eval, spread
@@ -3090,33 +3122,26 @@ opened for output. If FILEHANDLE is NIL the standard output
 device is selected. WRS returns the internal name of the previously
 selected output file.
 ***** FILEHANDLE could not be selected for output"
-  (prog1
-      %write-stream%
-    (setq *standard-output* (cadr %default-write-stream%)
+  (prog1 %write-stream%
+    (setq *standard-output*
+          (output-filehandle-output-stream %default-write-stream%)
           %write-stream% %default-write-stream%)
-    (when filehandle
-      (ecase (car filehandle)
-        (sl::file
-         ;; Output file stream ('file output-stream):
-         (when (open-stream-p (cadr filehandle))
-           (setq *standard-output* (cadr filehandle)
-                 %write-stream% filehandle)))
-        (sl::pipe
-         ;; Output pipe stream ('pipe output-stream . process):
-         (when (open-stream-p (cadr filehandle))
-           (setq *standard-output* (cadr filehandle)
-                 %write-stream% filehandle)))))))
+    ;; Same code for both file and pipe:
+    (when (and filehandle
+               (open-stream-p (output-filehandle-output-stream filehandle)))
+      (setq *standard-output* (output-filehandle-output-stream filehandle)
+            %write-stream% filehandle))))
 
-(declaim (ftype (cl:function (simple-string symbol) filehandle) sl::pipe-open))
+(declaim (ftype (cl:function (simple-string symbol)
+                             output-filehandle)
+                sl::pipe-open))
 
 (defun sl::pipe-open (command how)
-  "Run COMMAND asynchronously with input via the pipe returned as a
-stream by this function."
+  "Run COMMAND asynchronously with input via the pipe returned as an
+output filehandle by this function."
   (case how
     (sl::output
      #+SBCL
-     ;; An output filehandle is a dotted-list of the form ('file .
-     ;; output-stream) or ('pipe output-stream . process):
      (let ((p
             #+win32
 	     (sb-ext:run-program "cmd" (list "/c" command)
@@ -3125,22 +3150,25 @@ stream by this function."
 	     #+unix
 	     (sb-ext:run-program "sh" (list "-c" command)
 				 :wait nil :search t :input :stream)))
-       (cons 'sl::pipe (cons (sb-ext:process-input p) p)))
+       (make-output-filehandle
+        :file-or-pipe 'sl::pipe
+        :output-stream (sb-ext:process-input p)
+        :process p))
      #+CLISP
-     ;; An output filehandle is a dotted-list of the form ('file .
-     ;; output-stream) or ('pipe output-stream . nil):
-     ;; (list 'pipe (ext:run-shell-command command :input :stream :wait nil)))
-     (list 'sl::pipe (ext:make-pipe-output-stream command)))
+     (make-output-filehandle
+      :file-or-pipe 'sl::pipe
+      :output-stream
+      ;; (ext:run-shell-command command :input :stream :wait nil)
+      (ext:make-pipe-output-stream command)))
     (t (%error "~a is not (currently) an option for PIPE-OPEN" how))))
 
 (declaim (inline sl::channelflush)
-         (ftype (cl:function (filehandle) null) sl::channelflush))
+         (ftype (cl:function (output-filehandle) null) sl::channelflush))
 
 (defun sl::channelflush (filehandle)    ; PSL
   "Flush FILEHANDLE if it is a pipe stream."
-  ;; filehandle = ('pipe output-stream . process)
-  (when (eq (car filehandle) 'sl::pipe)
-    (finish-output (cadr filehandle)))
+  (when (eq (output-filehandle-file-or-pipe filehandle) 'sl::pipe)
+    (finish-output (output-filehandle-output-stream filehandle)))
   nil)
 
 (declaim (inline sl::flush)
@@ -3148,7 +3176,7 @@ stream by this function."
 
 (defun sl::flush ()                     ; CSL
   "Flush the current output stream."
-  (finish-output (cadr %write-stream%))
+  (finish-output (output-filehandle-output-stream %write-stream%))
   nil)
 
 
