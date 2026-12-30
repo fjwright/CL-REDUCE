@@ -3,7 +3,7 @@
 ;; Copyright (C) 2018-2026 Francis J. Wright
 
 ;; Author: Francis J. Wright <https://sourceforge.net/u/fjwright>
-;; Time-stamp: <2026-12-28 17:33:26 franc>
+;; Time-stamp: <2026-12-29 18:17:41 franc>
 ;; Created: 4 November 2018
 
 ;; Currently supported implementations of Common Lisp:
@@ -2645,11 +2645,12 @@ multiple of `%tab-width%'.")
 
 (defvar %posn% 0
   "Number of characters in the current line output by Standard LISP.
-Except that Tab increments `%posn%' the next integer multiple of
+Except that Tab increments `%posn%' to the next integer multiple of
 `%tab-width%', and Newline resets `%posn%' to 0.
 Set by the functions `%prin-string', `terpri' and `readch'.
 Accessed (read-only) via the function `posn'.
-It's value should be between 0 and `%linelength%' inclusive.")
+It's value should be between 0 and `%linelength%' inclusive.
+There must be a distinct instance of `%posn%' for each output stream!")
 
 (declaim (inline sl::posn)
          (ftype (cl:function () fixnum) sl::posn))
@@ -4002,7 +4003,7 @@ COMMAND to the interpreter and return the process exit code."
 #+SBCL
 (defun sl::system-to-string (command)   ; experimental - not tested!
   (with-output-to-string (*standard-output*)
-    (system command)))
+    (sl::system command)))
 
 #+CLISP
 (defun sl::system-to-string (command) ; experimental - doesn't seem to work
