@@ -3,7 +3,7 @@
 ;; Copyright (C) 2018-2026 Francis J. Wright
 
 ;; Author: Francis J. Wright <https://sourceforge.net/u/fjwright>
-;; Time-stamp: <2026-12-31 16:27:26 franc>
+;; Time-stamp: <2026-12-31 18:04:17 franc>
 ;; Created: 4 November 2018
 
 ;; Currently supported implementations of Common Lisp:
@@ -2474,24 +2474,17 @@ do not consider FUNARGs in this report."
 ;;; Input and Output
 ;;; ================
 
-;; OLD REPRESENTATIONS:
-
-;; An output filehandle was a (possibly dotted) list of the form
-;; ('file output-stream) or ('pipe output-stream . process).
-;; On CLISP, process is nil.
-
-;; An input filehandle is a pair of the form
-;; (input-stream . echo-stream).
-
 (defstruct input-filehandle
+  "Representation of the Standard Lisp input stream."
   input-stream                          ; Common Lisp input stream
   echo-stream)                          ; Common Lisp echo stream
 
 (defstruct output-filehandle
-  file-or-pipe                ; 'file or 'pipe
-  output-stream               ; Common Lisp output stream
-  process                     ; used only for pipes; not used on CLISP
-  position                    ; NOT YET USED
+  "Representation of the Standard Lisp output stream."
+  file-or-pipe           ; 'file or 'pipe
+  output-stream          ; Common Lisp output stream
+  process                ; used only for pipes; not used on CLISP
+  (posn 0)               ; Next character position on the current line
   )
 
 ;; A null filehandle represents standard IO.
@@ -2500,6 +2493,55 @@ do not consider FUNARGs in this report."
 (deftype output-filehandle-or-null () '(or output-filehandle null))
 (deftype filehandle () '(or input-filehandle-or-null
                          output-filehandle-or-null))
+
+(declaim (inline %default-read-stream)
+         (ftype (cl:function () input-filehandle-or-null)
+                %default-read-stream))
+
+(defun %default-read-stream ()
+  "The default read stream using the current value of *standard-input*."
+  (make-input-filehandle
+   :input-stream *standard-input*
+   :echo-stream *standard-input*))
+
+(defparameter %default-read-stream% (%default-read-stream)
+  "The default read stream using the initial value of *standard-input*.
+This must be re-set when Standard Lisp is started to work in a saved
+CLISP memory image.")
+
+(defvar %read-stream% %default-read-stream%
+  "The current input filehandle: an input-filehandle structure.
+This must be re-set when Standard Lisp is started to work in a saved
+CLISP memory image.")
+
+(declaim (ftype (cl:function () stream) %read-stream))
+
+(defun %read-stream ()
+  "Return the appropriate input stream depending on the value of *echo."
+  (or (and *echo (input-filehandle-echo-stream %read-stream%))
+      (input-filehandle-input-stream %read-stream%)))
+
+(declaim (inline %default-write-stream)
+         (ftype (cl:function () output-filehandle-or-null)
+                %default-write-stream))
+
+(defun %default-write-stream ()
+  "The default write stream using the current value of *standard-output*."
+  (make-output-filehandle
+   :file-or-pipe 'sl::file
+   :output-stream *standard-output*))
+
+(defparameter %default-write-stream% (%default-write-stream)
+  "The default write stream using the initial value of *standard-output*.
+This must be re-set when Standard Lisp is started to work in a saved
+CLISP memory image.")
+
+(defvar %write-stream% %default-write-stream%
+  "The current output filehandle: an output-filehandle structure.
+This must be re-set when Standard Lisp is started to work in a saved
+CLISP memory image.")
+
+
 
 (declaim (ftype (cl:function (filehandle) filehandle) sl::close))
 
@@ -2570,7 +2612,8 @@ selected output file or LEN is negative or zero.
 (defun sl::lposn ()
   "LPOSN():integer eval, spread
 Returns the number of lines printed on the current page. At the top
-of a page, 0 is returned."
+of a page, 0 is returned.  Not used by REDUCE.
+*** Currently, this is a dummy function that always returns 0. ***"
   0)
 
 (declaim (ftype (cl:function (simple-string &optional boolean) pathname)
@@ -2661,17 +2704,17 @@ ejects will occur."
   nil)
 
 (defconstant %tab-width% 8
-  "Outputting a Tab character increments `%posn%' to the next integer
+  "Outputting a Tab character increments `posn' to the next integer
 multiple of `%tab-width%'.")
 
-(defvar %posn% 0
-  "Number of characters in the current line output by Standard LISP.
-Except that Tab increments `%posn%' to the next integer multiple of
-`%tab-width%', and Newline resets `%posn%' to 0.
-Set by the functions `%prin-string', `terpri' and `readch'.
-Accessed (read-only) via the function `posn'.
-It's value should be between 0 and `%linelength%' inclusive.
-There must be a distinct instance of `%posn%' for each output stream!")
+;; (defvar %posn% 0
+;;   "Number of characters in the current line output by Standard LISP.
+;; Except that Tab increments `%posn%' to the next integer multiple of
+;; `%tab-width%', and Newline resets `%posn%' to 0.
+;; Set by the functions `%prin-string', `terpri' and `readch'.
+;; Accessed (read-only) via the function `posn'.
+;; It's value should be between 0 and `%linelength%' inclusive.
+;; There must be a distinct instance of `%posn%' for each output stream!")
 
 (declaim (inline sl::posn)
          (ftype (cl:function () fixnum) sl::posn))
@@ -2680,7 +2723,7 @@ There must be a distinct instance of `%posn%' for each output stream!")
   "POSN():integer eval, spread
 Returns the number of characters in the output buffer. When the
 buffer is empty, 0 is returned."
-  %posn%)
+  (output-filehandle-posn %write-stream%))
 
 (defvar %prin-space-maybe% nil
   "True if there is a pending space to print.")
@@ -2691,46 +2734,48 @@ buffer is empty, 0 is returned."
 (defun %prin-space-maybe ()
   "Record that a space should be printed and return t unless at the
 beginning of a line."
-  (when (> %posn% 0)
+  (when (> (output-filehandle-posn %write-stream%) 0)
     (setq %prin-space-maybe% t)))
 
 (declaim (ftype (cl:function (simple-string) null) %prin-string))
 
 (defun %prin-string (s)
   "Print string S preceded by a newline or space if necessary.
-Check and update `%posn%' to keep it <= `%linelength%'.
+Check and update `posn' to keep it <= `%linelength%'.
 This is the only function that actually produces graphical output.
 (S already contains any ! escape characters required.)"
   ;; This code is designed to reproduce the output in
   ;; "regressions/2011-08-31-linelength.rlg", but without visibly
   ;; overflowing!
-  (let ((len (cl:length s)) overflowed)
-    (when %prin-space-maybe% (incf %posn%))
-    ;; Compute %posn% AFTER printing S here to determine whether to
+  (let ((posn (output-filehandle-posn %write-stream%))
+        (len (cl:length s)) overflowed)
+    (when %prin-space-maybe% (incf posn))
+    ;; Compute posn AFTER printing S here to determine whether to
     ;; break the line:
     (do ((i 0 (1+ i)))
         ((= i len))
       (case (schar s i)
         (#\Tab           ; invisible, so no overflow (same for Space?)
-         (setq %posn% (* (1+ (floor %posn% %tab-width%)) %tab-width%)))
+         (setq posn (* (1+ (floor posn %tab-width%)) %tab-width%)))
         (#\Newline
-         (when (> (1+ %posn%) %linelength%) (setq overflowed t))
-         (setq %posn% 0))
+         (when (> (1+ posn) %linelength%) (setq overflowed t))
+         (setq posn 0))
         (otherwise
-         (when (> (incf %posn%) %linelength%) (setq overflowed t)))))
+         (when (> (incf posn) %linelength%) (setq overflowed t)))))
     (if overflowed
         (progn
-          (cl:terpri) (setq %posn% 0)
-          ;; Re-compute %posn% AFTER printing S here because the effect
+          (cl:terpri) (setq posn 0)
+          ;; Re-compute posn AFTER printing S here because the effect
           ;; of Tabs will have changed:
           (do ((i 0 (1+ i)))
               ((= i len))
             (case (schar s i)
-              (#\Tab (setq %posn% (* (1+ (floor %posn% %tab-width%)) %tab-width%)))
-              (#\Newline (setq %posn% 0))
-              (otherwise (incf %posn%)))))
+              (#\Tab (setq posn (* (1+ (floor posn %tab-width%)) %tab-width%)))
+              (#\Newline (setq posn 0))
+              (otherwise (incf posn)))))
         (when %prin-space-maybe% (write-char #\Space)))
     (setq %prin-space-maybe% nil)
+    (setf (output-filehandle-posn %write-stream%) posn)
     (write-string s))
   nil)
 
@@ -2753,7 +2798,8 @@ This is the only function that actually produces graphical output.
 (defun terpri ()
   "TERPRI():NIL
 The current print line is terminated."
-  (setq %posn% 0) (cl:terpri) nil)
+  (setf (output-filehandle-posn %write-stream%) 0)
+  (cl:terpri) nil)
 
 (declaim (inline print)
          (ftype (cl:function (t) t) print))
@@ -2945,33 +2991,6 @@ Cons cell elements are printed using PRINFN."
        (%prin-cdr (cdr u) prinfn)))
   nil)
 
-(declaim (ftype (cl:function () input-filehandle-or-null)
-                %default-read-stream))
-
-(defun %default-read-stream ()
-  "The default read stream using the current value of *standard-input*."
-  (make-input-filehandle
-   :input-stream *standard-input*
-   :echo-stream *standard-input*))
-
-(defparameter %default-read-stream% (%default-read-stream)
-  "The default read stream using the initial value of *standard-input*.
-This must be re-set when Standard Lisp is started to work in a saved
-CLISP memory image.")
-
-(defvar %read-stream% %default-read-stream%
-  "The current input filehandle: a cons pair of the form
-\(input-stream . echo-stream).
-This must be re-set when Standard Lisp is started to work in a saved
-CLISP memory image.")
-
-(declaim (ftype (cl:function () stream) %read-stream))
-
-(defun %read-stream ()
-  "Return the appropriate input stream depending on the value of *echo."
-  (or (and *echo (input-filehandle-echo-stream %read-stream%))
-      (input-filehandle-input-stream %read-stream%)))
-
 (declaim (ftype (cl:function (input-filehandle-or-null)
                              input-filehandle-or-null)
                 sl::rds))
@@ -3082,33 +3101,16 @@ Comments delimited by % and end-of-line are not transparent to READCH."
         (progn
           (when *echo                   ; track output position
             ;; Revise as for %prin-string?
-            (setq %posn% (if (char= c #\Newline) 0 (1+ %posn%))))
+            ;; IS THIS REALLY NECESSARY?
+            (setf (output-filehandle-posn %write-stream%)
+                  (if (char= c #\Newline)
+                      0
+                      (1+ (output-filehandle-posn %write-stream%)))))
           (if *raise
               ;; down-case (because REDUCE is now LC, not UC!)
               (%intern-char-preserve-case (cl:char-upcase c))
               ;; preserve case
               (%intern-char-invert-case c))))))
-
-(declaim (inline %default-write-stream)
-         (ftype (cl:function () output-filehandle-or-null)
-                %default-write-stream))
-
-(defun %default-write-stream ()
-  "The default write stream using the current value of *standard-output*."
-  (make-output-filehandle
-   :file-or-pipe 'sl::file
-   :output-stream *standard-output*))
-
-(defparameter %default-write-stream% (%default-write-stream)
-  "The default write stream using the initial value of *standard-output*.
-This must be re-set when Standard Lisp is started to work in a saved
-CLISP memory image.")
-
-(defvar %write-stream% %default-write-stream%
-  "The current output filehandle: a dotted-list of the form
-\('file . output-stream) or ('pipe output-stream . process).
-This must be re-set when Standard Lisp is started to work in a saved
-CLISP memory image.")
 
 (declaim (ftype (cl:function (output-filehandle-or-null)
                              output-filehandle-or-null)
