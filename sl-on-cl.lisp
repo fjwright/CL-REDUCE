@@ -3,7 +3,7 @@
 ;; Copyright (C) 2018-2026 Francis J. Wright
 
 ;; Author: Francis J. Wright <https://sourceforge.net/u/fjwright>
-;; Time-stamp: <2026-12-30 18:10:55 franc>
+;; Time-stamp: <2026-12-31 16:27:26 franc>
 ;; Created: 4 November 2018
 
 ;; Currently supported implementations of Common Lisp:
@@ -2483,11 +2483,9 @@ do not consider FUNARGs in this report."
 ;; An input filehandle is a pair of the form
 ;; (input-stream . echo-stream).
 
-;; A null filehandle represents standard IO.
-
-(deftype input-filehandle-or-null () '(or cons null))
-
-;; Filehandles should probably be structures rather than lists!
+(defstruct input-filehandle
+  input-stream                          ; Common Lisp input stream
+  echo-stream)                          ; Common Lisp echo stream
 
 (defstruct output-filehandle
   file-or-pipe                ; 'file or 'pipe
@@ -2496,13 +2494,12 @@ do not consider FUNARGs in this report."
   position                    ; NOT YET USED
   )
 
-;; (defstruct input-filehandle
-;;   input-stream               ; Common Lisp input stream
-;;   echo-stream)               ; Common Lisp echo stream
+;; A null filehandle represents standard IO.
 
+(deftype input-filehandle-or-null () '(or input-filehandle null))
 (deftype output-filehandle-or-null () '(or output-filehandle null))
-
-(deftype filehandle () '(or input-filehandle-or-null output-filehandle-or-null))
+(deftype filehandle () '(or input-filehandle-or-null
+                         output-filehandle-or-null))
 
 (declaim (ftype (cl:function (filehandle) filehandle) sl::close))
 
@@ -2515,7 +2512,7 @@ the value of FILEHANDLE. An error occurs if the file can not be
 closed.
 ***** FILEHANDLE could not be closed"
   ;; A null filehandle represents standard IO; ignore it.
-  (when filehandle
+  (when filehandle              ; THIS TEST IS PROBABLY NOW REDUNDANT!
     (prog1 filehandle
       (typecase filehandle
         (output-filehandle
@@ -2533,10 +2530,10 @@ closed.
             (cl:close
              (output-filehandle-output-stream filehandle))) ; closes output-stream
            ))
-        (cons
-         ;; Input filehandle -- close echo stream then input stream:
-         (cl:close (cdr filehandle))
-         (cl:close (car filehandle)))))))
+        (input-filehandle
+         ;; Close echo stream then input stream:
+         (cl:close (input-filehandle-echo-stream filehandle))
+         (cl:close (input-filehandle-input-stream filehandle)))))))
 
 (declaim (ftype (cl:function () null) sl::eject))
 
@@ -2639,9 +2636,9 @@ OUTPUT or the file can't be opened.
   (case how
     (sl::input
      (let ((fh (cl:open (%tidy-pathname file) :direction :input)))
-       ;; An input filehandle is a pair of the form
-       ;; (input-stream . echo-stream):
-       (cons fh (make-echo-stream fh *standard-output*))))
+       (make-input-filehandle
+        :input-stream fh
+        :echo-stream (make-echo-stream fh *standard-output*))))
     (sl::output
      (make-output-filehandle
       :file-or-pipe 'sl::file
@@ -2953,7 +2950,9 @@ Cons cell elements are printed using PRINFN."
 
 (defun %default-read-stream ()
   "The default read stream using the current value of *standard-input*."
-  (cons *standard-input* *standard-input*))
+  (make-input-filehandle
+   :input-stream *standard-input*
+   :echo-stream *standard-input*))
 
 (defparameter %default-read-stream% (%default-read-stream)
   "The default read stream using the initial value of *standard-input*.
@@ -2970,7 +2969,8 @@ CLISP memory image.")
 
 (defun %read-stream ()
   "Return the appropriate input stream depending on the value of *echo."
-  (or (and *echo (cdr %read-stream%)) (car %read-stream%)))
+  (or (and *echo (input-filehandle-echo-stream %read-stream%))
+      (input-filehandle-input-stream %read-stream%)))
 
 (declaim (ftype (cl:function (input-filehandle-or-null)
                              input-filehandle-or-null)
@@ -2990,7 +2990,8 @@ returns the internal name of the previously selected input file.
   (prog1
       %read-stream%
     (setq %read-stream%
-          (if (and filehandle (open-stream-p (car filehandle)))
+          (if (and filehandle (open-stream-p
+                               (input-filehandle-input-stream filehandle)))
               filehandle
               %default-read-stream%))))
 
