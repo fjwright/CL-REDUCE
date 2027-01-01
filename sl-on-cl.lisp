@@ -3,7 +3,7 @@
 ;; Copyright (C) 2018-2026 Francis J. Wright
 
 ;; Author: Francis J. Wright <https://sourceforge.net/u/fjwright>
-;; Time-stamp: <2027-01-01 11:58:47 franc>
+;; Time-stamp: <2027-01-01 15:39:36 franc>
 ;; Created: 4 November 2018
 
 ;; Currently supported implementations of Common Lisp:
@@ -2481,11 +2481,10 @@ do not consider FUNARGs in this report."
 
 (defstruct output-filehandle
   "Representation of the Standard Lisp output stream."
-  file-or-pipe           ; 'file or 'pipe
+  type                   ; 'file or 'pipe
   output-stream          ; Common Lisp output stream
   process                ; used only for pipes; not used on CLISP
-  (posn 0)               ; Next character position on the current line
-  )
+  (posn 0))              ; Next character position on the current line
 
 ;; A null filehandle represents standard IO.
 
@@ -2528,7 +2527,7 @@ CLISP memory image.")
 (defun %default-write-stream ()
   "The default write stream using the current value of *standard-output*."
   (make-output-filehandle
-   :file-or-pipe 'sl::file
+   :type 'sl::file
    :output-stream *standard-output*))
 
 (defparameter %default-write-stream% (%default-write-stream)
@@ -2554,28 +2553,27 @@ the value of FILEHANDLE. An error occurs if the file can not be
 closed.
 ***** FILEHANDLE could not be closed"
   ;; A null filehandle represents standard IO; ignore it.
-  (when filehandle              ; THIS TEST IS PROBABLY NOW REDUNDANT!
-    (prog1 filehandle
-      (typecase filehandle
-        (output-filehandle
-         (case (output-filehandle-file-or-pipe filehandle)
-           (sl::file
-            (cl:close (output-filehandle-output-stream filehandle)))
-           #+SBCL
-           (sl::pipe
-            (sb-ext:process-close
-             (output-filehandle-process filehandle)) ; closes output-stream
-            (sb-ext:process-kill
-             (output-filehandle-process filehandle) 9)) ; 9 = SIGKILL
-           #+CLISP
-           (sl::pipe
-            (cl:close
-             (output-filehandle-output-stream filehandle))) ; closes output-stream
-           ))
-        (input-filehandle
-         ;; Close echo stream then input stream:
-         (cl:close (input-filehandle-echo-stream filehandle))
-         (cl:close (input-filehandle-input-stream filehandle)))))))
+  (prog1 filehandle
+    (typecase filehandle
+      (output-filehandle
+       (case (output-filehandle-type filehandle)
+         (sl::file
+          (cl:close (output-filehandle-output-stream filehandle)))
+         #+SBCL
+         (sl::pipe
+          (sb-ext:process-close
+           (output-filehandle-process filehandle)) ; closes output-stream
+          (sb-ext:process-kill
+           (output-filehandle-process filehandle) 9)) ; 9 = SIGKILL
+         #+CLISP
+         (sl::pipe
+          (cl:close
+           (output-filehandle-output-stream filehandle))) ; closes output-stream
+         ))
+      (input-filehandle
+       ;; Close echo stream then input stream:
+       (cl:close (input-filehandle-echo-stream filehandle))
+       (cl:close (input-filehandle-input-stream filehandle))))))
 
 (declaim (ftype (cl:function () null) sl::eject))
 
@@ -2583,7 +2581,8 @@ closed.
   "EJECT():NIL eval, spread
 Skip to the top of the next output page. Automatic EJECTs are
 executed by the print functions when the length set by the PAGE-
-LENGTH function is exceeded."
+LENGTH function is exceeded.  Not used by REDUCE.
+*** Currently, this is a dummy function that does nothing. ***"
   nil)
 
 (defvar %linelength% 80
@@ -2684,7 +2683,7 @@ OUTPUT or the file can't be opened.
         :echo-stream (make-echo-stream fh *standard-output*))))
     (sl::output
      (make-output-filehandle
-      :file-or-pipe 'sl::file
+      :type 'sl::file
       :output-stream
       (cl:open (%tidy-pathname file) :direction :output
                :if-exists :supersede :if-does-not-exist :create)))
@@ -2700,8 +2699,10 @@ Sets the vertical length (in lines) of an output page. Automatic page
 EJECTs are executed by the print functions when this length is
 reached. The initial vertical length is implementation specific. The
 previous page length is returned. If LEN is 0, no automatic page
-ejects will occur."
-  nil)
+ejects will occur.  Not used by REDUCE.
+*** Currently, this is a dummy function that does nothing. ***
+Effectively, LEN is fixed at 0."
+  0)
 
 (defconstant %tab-width% 8
   "Outputting a Tab character increments `%posn%' to the next integer
@@ -3006,11 +3007,11 @@ input device is reselected. When end of file occurs on the
 standard input device the Standard LISP reader terminates. RDS
 returns the internal name of the previously selected input file.
 ***** FILEHANDLE could not be selected for input"
-  (prog1
-      %read-stream%
+  (prog1 %read-stream%
     (setq %read-stream%
-          (if (and filehandle (open-stream-p
-                               (input-filehandle-input-stream filehandle)))
+          (if (and filehandle
+                   (open-stream-p
+                    (input-filehandle-input-stream filehandle)))
               filehandle
               %default-read-stream%))))
 
@@ -3122,16 +3123,15 @@ device is selected. WRS returns the internal name of the previously
 selected output file.
 ***** FILEHANDLE could not be selected for output"
   (prog1 %write-stream%
-    (setf (output-filehandle-posn %write-stream%) %posn%
-          *standard-output*
-          (output-filehandle-output-stream %default-write-stream%)
-          %write-stream% %default-write-stream%)
+    (setf (output-filehandle-posn %write-stream%) %posn%)
     ;; Same code for both file and pipe:
-    (when (and filehandle
-               (open-stream-p (output-filehandle-output-stream filehandle)))
-      (setq *standard-output* (output-filehandle-output-stream filehandle)
-            %posn% (output-filehandle-posn filehandle)
-            %write-stream% filehandle))))
+    (unless (and filehandle
+                 (open-stream-p
+                  (output-filehandle-output-stream filehandle)))
+      (setq filehandle %default-write-stream%))
+    (setq *standard-output* (output-filehandle-output-stream filehandle)
+          %posn% (output-filehandle-posn filehandle)
+          %write-stream% filehandle)))
 
 (declaim (ftype (cl:function (simple-string symbol)
                              output-filehandle)
@@ -3139,7 +3139,7 @@ selected output file.
 
 (defun sl::pipe-open (command how)
   "Run COMMAND asynchronously with input via the pipe returned as an
-output filehandle by this function."
+output-filehandle structure by this function."
   (case how
     (sl::output
      #+SBCL
@@ -3152,12 +3152,12 @@ output filehandle by this function."
 	     (sb-ext:run-program "sh" (list "-c" command)
 				 :wait nil :search t :input :stream)))
        (make-output-filehandle
-        :file-or-pipe 'sl::pipe
+        :type 'sl::pipe
         :output-stream (sb-ext:process-input p)
         :process p))
      #+CLISP
      (make-output-filehandle
-      :file-or-pipe 'sl::pipe
+      :type 'sl::pipe
       :output-stream
       ;; (ext:run-shell-command command :input :stream :wait nil)
       (ext:make-pipe-output-stream command)))
@@ -3168,7 +3168,7 @@ output filehandle by this function."
 
 (defun sl::channelflush (filehandle)    ; PSL
   "Flush FILEHANDLE if it is a pipe stream."
-  (when (eq (output-filehandle-file-or-pipe filehandle) 'sl::pipe)
+  (when (eq (output-filehandle-type filehandle) 'sl::pipe)
     (finish-output (output-filehandle-output-stream filehandle)))
   nil)
 
