@@ -3,7 +3,7 @@
 ;; Copyright (C) 2018-2026 Francis J. Wright
 
 ;; Author: Francis J. Wright <https://sourceforge.net/u/fjwright>
-;; Time-stamp: <2026-12-31 18:04:17 franc>
+;; Time-stamp: <2027-01-01 11:58:47 franc>
 ;; Created: 4 November 2018
 
 ;; Currently supported implementations of Common Lisp:
@@ -2704,17 +2704,20 @@ ejects will occur."
   nil)
 
 (defconstant %tab-width% 8
-  "Outputting a Tab character increments `posn' to the next integer
+  "Outputting a Tab character increments `%posn%' to the next integer
 multiple of `%tab-width%'.")
 
-;; (defvar %posn% 0
-;;   "Number of characters in the current line output by Standard LISP.
-;; Except that Tab increments `%posn%' to the next integer multiple of
-;; `%tab-width%', and Newline resets `%posn%' to 0.
-;; Set by the functions `%prin-string', `terpri' and `readch'.
-;; Accessed (read-only) via the function `posn'.
-;; It's value should be between 0 and `%linelength%' inclusive.
-;; There must be a distinct instance of `%posn%' for each output stream!")
+(defvar %posn% 0
+  "Number of characters in the current line output by Standard LISP.
+Except that Tab increments `%posn%' to the next integer multiple of
+`%tab-width%', and Newline resets `%posn%' to 0.
+Set by the functions `%prin-string', `terpri' and `readch'.
+Accessed (read-only) via the function `posn'.
+It's value should be between 0 and `%linelength%' inclusive.
+There must be effectively a distinct instance of `%posn%' for each
+output stream but they are only ever used serially, so its value is
+set from and saved to the appropriate output-filehandle structure by
+WRS.")
 
 (declaim (inline sl::posn)
          (ftype (cl:function () fixnum) sl::posn))
@@ -2723,7 +2726,7 @@ multiple of `%tab-width%'.")
   "POSN():integer eval, spread
 Returns the number of characters in the output buffer. When the
 buffer is empty, 0 is returned."
-  (output-filehandle-posn %write-stream%))
+  %posn%)
 
 (defvar %prin-space-maybe% nil
   "True if there is a pending space to print.")
@@ -2734,48 +2737,46 @@ buffer is empty, 0 is returned."
 (defun %prin-space-maybe ()
   "Record that a space should be printed and return t unless at the
 beginning of a line."
-  (when (> (output-filehandle-posn %write-stream%) 0)
+  (when (> %posn% 0)
     (setq %prin-space-maybe% t)))
 
 (declaim (ftype (cl:function (simple-string) null) %prin-string))
 
 (defun %prin-string (s)
   "Print string S preceded by a newline or space if necessary.
-Check and update `posn' to keep it <= `%linelength%'.
+Check and update `%posn%' to keep it <= `%linelength%'.
 This is the only function that actually produces graphical output.
 (S already contains any ! escape characters required.)"
   ;; This code is designed to reproduce the output in
   ;; "regressions/2011-08-31-linelength.rlg", but without visibly
   ;; overflowing!
-  (let ((posn (output-filehandle-posn %write-stream%))
-        (len (cl:length s)) overflowed)
-    (when %prin-space-maybe% (incf posn))
-    ;; Compute posn AFTER printing S here to determine whether to
+  (let ((len (cl:length s)) overflowed)
+    (when %prin-space-maybe% (incf %posn%))
+    ;; Compute %posn% AFTER printing S here to determine whether to
     ;; break the line:
     (do ((i 0 (1+ i)))
         ((= i len))
       (case (schar s i)
         (#\Tab           ; invisible, so no overflow (same for Space?)
-         (setq posn (* (1+ (floor posn %tab-width%)) %tab-width%)))
+         (setq %posn% (* (1+ (floor %posn% %tab-width%)) %tab-width%)))
         (#\Newline
-         (when (> (1+ posn) %linelength%) (setq overflowed t))
-         (setq posn 0))
+         (when (> (1+ %posn%) %linelength%) (setq overflowed t))
+         (setq %posn% 0))
         (otherwise
-         (when (> (incf posn) %linelength%) (setq overflowed t)))))
+         (when (> (incf %posn%) %linelength%) (setq overflowed t)))))
     (if overflowed
         (progn
-          (cl:terpri) (setq posn 0)
-          ;; Re-compute posn AFTER printing S here because the effect
+          (cl:terpri) (setq %posn% 0)
+          ;; Re-compute %posn% AFTER printing S here because the effect
           ;; of Tabs will have changed:
           (do ((i 0 (1+ i)))
               ((= i len))
             (case (schar s i)
-              (#\Tab (setq posn (* (1+ (floor posn %tab-width%)) %tab-width%)))
-              (#\Newline (setq posn 0))
-              (otherwise (incf posn)))))
+              (#\Tab (setq %posn% (* (1+ (floor %posn% %tab-width%)) %tab-width%)))
+              (#\Newline (setq %posn% 0))
+              (otherwise (incf %posn%)))))
         (when %prin-space-maybe% (write-char #\Space)))
     (setq %prin-space-maybe% nil)
-    (setf (output-filehandle-posn %write-stream%) posn)
     (write-string s))
   nil)
 
@@ -2798,8 +2799,7 @@ This is the only function that actually produces graphical output.
 (defun terpri ()
   "TERPRI():NIL
 The current print line is terminated."
-  (setf (output-filehandle-posn %write-stream%) 0)
-  (cl:terpri) nil)
+  (setq %posn% 0) (cl:terpri) nil)
 
 (declaim (inline print)
          (ftype (cl:function (t) t) print))
@@ -3100,12 +3100,8 @@ Comments delimited by % and end-of-line are not transparent to READCH."
         $eof$                           ; not a char!
         (progn
           (when *echo                   ; track output position
-            ;; Revise as for %prin-string?
-            ;; IS THIS REALLY NECESSARY?
-            (setf (output-filehandle-posn %write-stream%)
-                  (if (char= c #\Newline)
-                      0
-                      (1+ (output-filehandle-posn %write-stream%)))))
+            ;; Revise as for %prin-string?  BUT IS THIS REALLY NECESSARY?
+            (setq %posn% (if (char= c #\Newline) 0 (1+ %posn%))))
           (if *raise
               ;; down-case (because REDUCE is now LC, not UC!)
               (%intern-char-preserve-case (cl:char-upcase c))
@@ -3126,13 +3122,15 @@ device is selected. WRS returns the internal name of the previously
 selected output file.
 ***** FILEHANDLE could not be selected for output"
   (prog1 %write-stream%
-    (setq *standard-output*
+    (setf (output-filehandle-posn %write-stream%) %posn%
+          *standard-output*
           (output-filehandle-output-stream %default-write-stream%)
           %write-stream% %default-write-stream%)
     ;; Same code for both file and pipe:
     (when (and filehandle
                (open-stream-p (output-filehandle-output-stream filehandle)))
       (setq *standard-output* (output-filehandle-output-stream filehandle)
+            %posn% (output-filehandle-posn filehandle)
             %write-stream% filehandle))))
 
 (declaim (ftype (cl:function (simple-string symbol)
